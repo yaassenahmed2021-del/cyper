@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>CyberControl — Admin Dashboard</title>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+<style>
+  :root {
+    --bg:#0d0d14; --surface:#16162a; --border:rgba(124,58,237,.25);
+    --accent:#7c3aed; --accent2:#a855f7;
+    --text:#f1f5f9; --muted:#64748b; --green:#22c55e; --red:#ef4444; --amber:#f59e0b;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI',system-ui,sans-serif; }
+  body { background:var(--bg); color:var(--text); min-height:100vh; }
+  header {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 24px; border-bottom:1px solid var(--border); background:var(--surface);
+  }
+  .brand { font-weight:800; letter-spacing:3px; color:var(--accent2); }
+  main { padding:24px; max-width:1200px; margin:0 auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; margin-bottom:28px; }
+  .card {
+    background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px;
+  }
+  .machine-name { font-weight:700; }
+  .status-pill { display:inline-block; font-size:.7rem; padding:3px 9px; border-radius:20px; margin-top:6px; }
+  .status-occupied { background:rgba(245,158,11,.15); color:var(--amber); }
+  .status-available { background:rgba(34,197,94,.15); color:var(--green); }
+  .status-offline { background:rgba(239,68,68,.15); color:var(--red); }
+  .btn-row { display:flex; gap:6px; margin-top:10px; flex-wrap:wrap; }
+  button {
+    background:rgba(255,255,255,.06); border:1px solid var(--border); color:var(--text);
+    border-radius:6px; padding:5px 10px; font-size:.75rem; cursor:pointer;
+  }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:linear-gradient(135deg,var(--accent),var(--accent2)); border:none; }
+  h2 { font-size:1rem; margin-bottom:12px; color:var(--muted); letter-spacing:1px; text-transform:uppercase; }
+  table { width:100%; border-collapse:collapse; background:var(--surface); border-radius:12px; overflow:hidden; }
+  th, td { text-align:left; padding:10px 14px; font-size:.85rem; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; font-size:.72rem; letter-spacing:1px; text-transform:uppercase; }
+  input { background:rgba(255,255,255,.06); border:1px solid var(--border); border-radius:6px; padding:7px 10px; color:var(--text); font-size:.85rem; }
+
+  #login-screen {
+    display:flex; align-items:center; justify-content:center; height:100vh;
+  }
+  #login-card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:32px; width:340px; }
+  #login-card h1 { color:var(--accent2); letter-spacing:2px; margin-bottom:20px; font-size:1.2rem; }
+  #login-card input { width:100%; margin-bottom:12px; }
+  #login-card button { width:100%; padding:10px; }
+  #login-err { color:var(--red); font-size:.8rem; margin-top:8px; min-height:1em; }
+  #app { display:none; }
+</style>
+</head>
+<body>
+
+<div id="login-screen">
+  <div id="login-card">
+    <h1>CYBERCONTROL ADMIN</h1>
+    <input id="li-user" placeholder="Username" autocomplete="username" />
+    <input id="li-pass" type="password" placeholder="Password" autocomplete="current-password" />
+    <button class="primary" onclick="login()">Log In</button>
+    <div id="login-err"></div>
+  </div>
+</div>
+
+<div id="app">
+  <header>
+    <div class="brand">CYBERCONTROL — ADMIN</div>
+    <div>
+      <span id="who" style="color:var(--muted);font-size:.85rem;margin-right:12px"></span>
+      <button onclick="logout()">Log Out</button>
+    </div>
+  </header>
+  <main>
+    <h2>Machines</h2>
+    <div class="grid" id="machines"></div>
+
+    <h2>Members</h2>
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="new-username" placeholder="Username" />
+        <input id="new-balance" placeholder="Starting balance" type="number" style="width:140px" />
+        <button class="primary" onclick="addMember()">Add member</button>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>Username</th><th>Balance</th><th>Top up</th></tr></thead>
+      <tbody id="members-body"></tbody>
+    </table>
+  </main>
+</div>
+
+<script>
+let token = localStorage.getItem('cc_admin_token') || null;
+let who = localStorage.getItem('cc_admin_who') || '';
+
+function authHeaders() {
+  return token ? { 'Authorization': `Bearer ${token}` } : {};
+}
+
+async function login() {
+  const username = document.getElementById('li-user').value.trim();
+  const password = document.getElementById('li-pass').value;
+  const res = await fetch('/api/auth/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await res.json();
+  if (!res.ok) { document.getElementById('login-err').textContent = data.error || 'Login failed'; return; }
+  token = data.token;
+  who = data.admin.name || data.admin.username;
+  localStorage.setItem('cc_admin_token', token);
+  localStorage.setItem('cc_admin_who', who);
+  boot();
+}
+
+function logout() {
+  localStorage.removeItem('cc_admin_token');
+  localStorage.removeItem('cc_admin_who');
+  location.reload();
+}
+
+function statusClass(s) {
+  if (s === 'occupied') return 'status-occupied';
+  if (s === 'available') return 'status-available';
+  return 'status-offline';
+}
+
+function renderMachines(list) {
+  const el = document.getElementById('machines');
+  if (!list.length) { el.innerHTML = '<div class="card">No machines have connected yet.</div>'; return; }
+  el.innerHTML = list.map(m => `
+    <div class="card">
+      <div class="machine-name">${m.name || 'PC-' + m.machineId}</div>
+      <span class="status-pill ${statusClass(m.status)}">${m.status || 'offline'}</span>
+      <div class="btn-row">
+        <button onclick="sendCommand(${m.machineId},'lock')">Lock</button>
+        <button onclick="sendCommand(${m.machineId},'unlock')">Unlock</button>
+        <button onclick="sendCommand(${m.machineId},'force_logoff')">End session</button>
+        <button onclick="addTime(${m.machineId})">+ Time</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function loadMachines() {
+  const res = await fetch('/api/machines', { headers: authHeaders() });
+  if (res.ok) renderMachines(await res.json());
+}
+
+async function sendCommand(machineId, command, payload) {
+  await fetch(`/api/machines/${machineId}/command`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ command, payload }),
+  });
+}
+
+function addTime(machineId) {
+  const minutes = prompt('Minutes to add:', '30');
+  if (minutes) sendCommand(machineId, 'add_time', { minutes: Number(minutes) });
+}
+
+async function loadMembers() {
+  const res = await fetch('/api/members', { headers: authHeaders() });
+  if (!res.ok) return;
+  const members = await res.json();
+  document.getElementById('members-body').innerHTML = members.map(m => `
+    <tr>
+      <td>${m.username}</td>
+      <td>${Number(m.balance).toFixed(2)}</td>
+      <td><button onclick="topup(${m.id})">+ Top up</button></td>
+    </tr>
+  `).join('') || '<tr><td colspan="3" style="color:var(--muted)">No members yet — add one above, or import a CSV via scripts/import-members.js on the server.</td></tr>';
+}
+
+async function addMember() {
+  const username = document.getElementById('new-username').value.trim();
+  const balance = document.getElementById('new-balance').value;
+  if (!username) return;
+  await fetch('/api/members', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ username, balance }),
+  });
+  document.getElementById('new-username').value = '';
+  document.getElementById('new-balance').value = '';
+  loadMembers();
+}
+
+async function topup(id) {
+  const amount = prompt('Amount to add:', '10');
+  if (!amount) return;
+  await fetch(`/api/members/${id}/topup`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ amount: Number(amount) }),
+  });
+  loadMembers();
+}
+
+function boot() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+  document.getElementById('who').textContent = who;
+  loadMachines();
+  loadMembers();
+
+  const socket = io({ path: '/ws' });
+  socket.on('machine:update', () => loadMachines());
+}
+
+if (token) boot();
+</script>
+</body>
+</html>

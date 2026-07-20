@@ -1,0 +1,22 @@
+{
+  "name": "cybercontrol-server",
+  "version": "1.0.0",
+  "description": "CyberControl central server — REST API + Socket.IO + admin dashboard for the cybercafe kiosk client",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "add-staff": "node scripts/add-staff.js",
+    "add-member": "node scripts/add-member.js",
+    "import-members": "node scripts/import-members.js",
+    "add-game": "node scripts/add-game.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "socket.io": "^4.8.0",
+    "dotenv": "^16.4.5"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
